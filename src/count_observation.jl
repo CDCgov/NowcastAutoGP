@@ -1,5 +1,5 @@
 """
-    PoissonObservation()
+    PoissonObservation(; inference = :fixed_sites)
 
 Observation model for count data: counts are Poisson distributed given a latent
 log-intensity, and the log-intensity is the Gaussian process plus white noise,
@@ -19,15 +19,23 @@ no offset for zeros.
 # Inference
 
 The latent log-intensities are not sampled. Each count is replaced by a Gaussian
-pseudo-observation of ``\\eta_t`` with mean ``\\psi(y_t + 1/2)`` and variance
-``\\psi'(y_t + 1/2)`` (digamma and trigamma; approximately ``\\log y_t`` and ``1 / y_t``),
-which matches the first two moments of the Poisson likelihood as a function of ``\\eta_t``.
-The model is then a Gaussian process regression with a known noise variance for each data
-point, so fitting costs the same as for a transformed series. Forecasts draw the latent
-log-intensity and then draw Poisson counts.
+pseudo-observation of ``\\eta_t``, which makes the model a Gaussian process regression
+with a known noise variance for each data point. Forecasts draw the latent log-intensity
+and then draw Poisson counts. The keyword `inference` chooses the pseudo-observations.
 
-The approximation is accurate for counts of about 10 or more and weakest for runs of zeros,
-where it keeps the fitted rate above roughly 0.14 per time step.
+- `:fixed_sites` (default): the pseudo-observation of ``\\eta_t`` has mean
+  ``\\psi(y_t + 1/2)`` and variance ``\\psi'(y_t + 1/2)`` (digamma and trigamma;
+  approximately ``\\log y_t`` and ``1 / y_t``), which matches the first two moments of the
+  Poisson likelihood as a function of ``\\eta_t``. Fitting costs the same as for a
+  transformed series. The approximation is accurate for counts of about 10 or more and
+  weakest for runs of zeros, where it keeps the fitted rate above roughly 0.14 per time
+  step.
+- `:laplace`: the pseudo-observations are chosen at the posterior mode of the latent
+  log-intensities under each kernel that is evaluated (the Laplace approximation), and
+  kernels are compared on the Poisson likelihood at that mode. For a given kernel this is
+  closer to the exact posterior at low counts, and it removes the floor on the fitted
+  rate. For counts in the hundreds the two choices agree. Each evaluation finds the mode
+  by Newton's method, so fitting takes longer.
 
 # Requirements
 
@@ -43,7 +51,18 @@ Pkg.add(url = "https://github.com/SamuelBrand1/AutoGP.jl", rev = "main")
 Without it, fitting count data throws an error that says so; models for transformed data
 are unaffected.
 """
-struct PoissonObservation end
+struct PoissonObservation
+    inference::Symbol
+
+    function PoissonObservation(; inference::Symbol = :fixed_sites)
+        inference in (:fixed_sites, :laplace) || throw(
+            ArgumentError(
+                "`inference` must be `:fixed_sites` or `:laplace`, got `:$inference`"
+            )
+        )
+        return new(inference)
+    end
+end
 
 """
     CountData{D, O}
@@ -97,6 +116,11 @@ counts = rand(0:8, length(dates))
 data = create_count_data(dates, counts)
 model = make_and_fit_model(data; n_particles = 8, n_mcmc = 50, n_hmc = 50)
 forecasts = forecast(model, dates[end] .+ Week.(1:4), 200)   # Matrix of counts
+
+# The same model with Laplace inference, see `PoissonObservation`.
+data = create_count_data(
+    dates, counts; observation_model = PoissonObservation(inference = :laplace)
+)
 ```
 """
 function create_count_data(ds, values; observation_model = PoissonObservation())
@@ -112,11 +136,29 @@ const MAX_INTENSITY = 1.0e15
 _site_mean(y::Real) = digamma(y + SITE_OFFSET)
 _site_var(y::Real) = trigamma(y + SITE_OFFSET)
 
+# `Gen` distributions used as the `AutoGP` observation model for `PoissonObservation`. They
+# have fields `c0` and `c1`, share the model of the counts and differ in how they
+# approximate its evidence.
+abstract type PoissonObservationDistribution <: Gen.Distribution{Vector{Float64}} end
+
+# Constants of the link between the Gaussian process and the log-intensity: the mean of the
+# pseudo-observations of `values` and their range. For a series that is flat within its
+# count noise, the second is instead the typical standard deviation of the
+# pseudo-observations.
+function _link_constants(values::AbstractVector{<:Real})
+    m = _site_mean.(values)
+    v = _site_var.(values)
+    c0 = sum(m) / length(m)
+    c1 = max(maximum(m) - minimum(m), sqrt(sum(v) / length(v)))
+    return c0, c1
+end
+
 """
     PoissonFixedSites(c0, c1)
     PoissonFixedSites(values)
 
-`Gen` distribution used as the `AutoGP` observation model for [`PoissonObservation`](@ref).
+`Gen` distribution used as the `AutoGP` observation model for
+`PoissonObservation(inference = :fixed_sites)`.
 It scores a vector of counts `y` given the noise-free kernel matrix `K` and the white noise
 variance `noise` as
 
@@ -132,18 +174,13 @@ pseudo-observations of `values`, the same centering and scaling `AutoGP` applies
 continuous data. For a series that is flat within its count noise, `c1` is instead the
 typical standard deviation of the pseudo-observations.
 """
-struct PoissonFixedSites <: Gen.Distribution{Vector{Float64}}
+struct PoissonFixedSites <: PoissonObservationDistribution
     c0::Float64
     c1::Float64
 end
 
-function PoissonFixedSites(values::AbstractVector{<:Real})
-    m = _site_mean.(values)
-    v = _site_var.(values)
-    c0 = sum(m) / length(m)
-    c1 = max(maximum(m) - minimum(m), sqrt(sum(v) / length(v)))
-    return PoissonFixedSites(c0, c1)
-end
+PoissonFixedSites(values::AbstractVector{<:Real}) =
+    PoissonFixedSites(_link_constants(values)...)
 
 # Pseudo-observations and their variances on the scale of the Gaussian process.
 function _sites(d::PoissonFixedSites, y::AbstractVector{<:Real})
@@ -174,13 +211,18 @@ function Gen.logpdf_grad(
     return (nothing, dK, tr(dK))
 end
 
-function Gen.random(d::PoissonFixedSites, K::AbstractMatrix{<:Real}, noise::Real)
+# Counts simulated from the model: Poisson given the Gaussian process plus white noise.
+function _random_counts(
+        d::PoissonObservationDistribution, K::AbstractMatrix{<:Real}, noise::Real
+    )
     n = size(K, 1)
     n == 0 && return Float64[]
     g = Gen.random(Gen.mvnormal, zeros(n), K + noise * I)
     return Float64.(_sample_counts(d.c0 .+ d.c1 .* g))
 end
 
+Gen.random(d::PoissonFixedSites, K::AbstractMatrix{<:Real}, noise::Real) =
+    _random_counts(d, K, noise)
 (d::PoissonFixedSites)(K, noise) = Gen.random(d, K, noise)
 Gen.has_output_grad(::PoissonFixedSites) = false
 Gen.has_argument_grads(::PoissonFixedSites) = (true, true)
@@ -189,7 +231,9 @@ Gen.has_argument_grads(::PoissonFixedSites) = (true, true)
 _sample_counts(eta) = rand.(Poisson.(min.(exp.(eta), MAX_INTENSITY)))
 
 # The `AutoGP` observation distribution for an observation model and its training data.
-_observation_distribution(::PoissonObservation, values) = PoissonFixedSites(values)
+function _observation_distribution(o::PoissonObservation, values)
+    return o.inference === :laplace ? PoissonLaplace(values) : PoissonFixedSites(values)
+end
 
 # The observation model of an `AutoGP` configuration, or `nothing` for Gaussian noise.
 # Versions of `AutoGP` without support for observation models have no such field, and
@@ -231,15 +275,27 @@ function _site_conditional(
     return mu, Sigma
 end
 
+# Mean and covariance of the Gaussian process plus white noise at `ts_pred`, given counts
+# `y` at `ts`.
+function _latent_conditional(
+        d::PoissonFixedSites, kernel, noise::Real, ts::Vector{Float64},
+        y::Vector{Float64}, ts_pred::Vector{Float64}
+    )
+    z, v = _sites(d, y)
+    return _site_conditional(kernel, noise, ts, z, v, ts_pred)
+end
+
 # Mixture over particles of the predictive distribution of the log-intensity at `dates`.
-function _log_intensity_predictive(model::AutoGP.GPModel, d::PoissonFixedSites, dates)
+function _log_intensity_predictive(
+        model::AutoGP.GPModel, d::PoissonObservationDistribution, dates
+    )
     ts = Float64.(AutoGP.Transforms.apply(model.ds_transform, AutoGP.to_numeric.(model.ds)))
     ts_pred = Float64.(AutoGP.Transforms.apply(model.ds_transform, AutoGP.to_numeric.(dates)))
-    z, v = _sites(d, model.y)
+    y = Float64.(model.y)
     kernels = AutoGP.covariance_kernels(model; reparameterize = false)
     noises = AutoGP.observation_noise_variances(model; reparameterize = false)
     components = map(kernels, noises) do kernel, noise
-        mu, Sigma = _site_conditional(kernel, noise, ts, z, v, ts_pred)
+        mu, Sigma = _latent_conditional(d, kernel, noise, ts, y, ts_pred)
         MvNormal(d.c0 .+ d.c1 .* mu, Symmetric(d.c1^2 .* Sigma))
     end
     return MixtureModel(components, AutoGP.particle_weights(model))
@@ -256,7 +312,7 @@ function _sample_predictive(::Nothing, model::AutoGP.GPModel, dates, n_draws::In
 end
 
 function _sample_predictive(
-        d::PoissonFixedSites, model::AutoGP.GPModel, dates, n_draws::Int
+        d::PoissonObservationDistribution, model::AutoGP.GPModel, dates, n_draws::Int
     )
     eta = rand(_log_intensity_predictive(model, d, dates), n_draws)
     return _sample_counts(eta)
@@ -264,7 +320,7 @@ end
 
 # Check that data added to a fitted model is valid for its observation model.
 _check_new_observations(::Nothing, y) = nothing
-function _check_new_observations(::PoissonFixedSites, y)
+function _check_new_observations(::PoissonObservationDistribution, y)
     _valid_counts(y) || throw(
         ArgumentError(
             "the model has a count observation model, so nowcast values must be finite " *

@@ -2,11 +2,12 @@ module NowcastAutoGP
 using AutoGP, Dates
 using BoxCox: BoxCoxTransformation, confint, fit
 using Distributions: MixtureModel, MvNormal, Poisson
-using LinearAlgebra: BLAS, Diagonal, I, Symmetric, cholesky, tr
-using LogExpFunctions: logit, logistic
+using LinearAlgebra: BLAS, Cholesky, Diagonal, I, Symmetric, cholesky, cholesky!, diag, dot,
+    issuccess, tr
+using LogExpFunctions: log1pmx, logit, logistic, xlogy
 using Printf: @sprintf
 using ProgressMeter: @showprogress, Progress, next!
-using SpecialFunctions: digamma, trigamma
+using SpecialFunctions: digamma, loggamma, trigamma
 
 import AutoGP.GP: LeafNode, eval_cov, reparameterize, rescale, pretty, LinearTransform
 import Gen
@@ -22,6 +23,7 @@ include("transformations.jl")
 include("TData.jl")
 include("extension_kernels.jl")
 include("count_observation.jl")
+include("laplace.jl")
 include("make_and_fit_model.jl")
 include("create_nowcast_data.jl")
 include("forecasting.jl")
