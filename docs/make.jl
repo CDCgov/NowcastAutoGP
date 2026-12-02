@@ -9,6 +9,7 @@ pages = [
         "vignettes/use-percentages.md",
         "vignettes/setting-priors.md",
         "vignettes/custom-leaf-kernels.md",
+        "vignettes/count-observation-models.md",
     ],
     "API Reference" => "api.md",
 ]

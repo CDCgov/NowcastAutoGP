@@ -18,6 +18,7 @@ The basic idea is to use the incremental fitting capabilities of [`AutoGP.jl`](h
 - **Flexible approach**: Agnostic to the nowcasting method used
 - **Ensemble forecasting**: Uses Gaussian process model discovery for robust predictions
 - **Real-time capable**: Designed for operational epidemiological surveillance
+- **Count observation models**: Models low counts directly with a Poisson observation model, as an alternative to transforming the data
 
 ## Installation
 
@@ -59,7 +60,11 @@ NowcastAutoGP = {url = "https://github.com/CDCgov/NowcastAutoGP"}
 
 📖 **[Latest Documentation](https://cdcgov.github.io/NowcastAutoGP/dev/)**
 
-- **[Getting Started Tutorial](https://cdcgov.github.io/NowcastAutoGP/dev/vignettes/tutorial/)**: Complete example using NHSN COVID-19 hospitalization data
+- **[Getting Started Tutorial](https://cdcgov.github.io/NowcastAutoGP/dev/vignettes/getting-started/)**: Complete example using NHSN COVID-19 hospitalization data
+- **[Forecasting percentage data](https://cdcgov.github.io/NowcastAutoGP/dev/vignettes/use-percentages/)**: Forecasting public NSSP emergency department visit percentages
+- **[Setting GP priors](https://cdcgov.github.io/NowcastAutoGP/dev/vignettes/setting-priors/)**: Customising the AutoGP prior for epidemiological seasonality
+- **[Custom leaf kernels](https://cdcgov.github.io/NowcastAutoGP/dev/vignettes/custom-leaf-kernels/)**: Using the `RandomWalk` and `IntegratedBrownianMotion` kernels
+- **[Forecasting low counts](https://cdcgov.github.io/NowcastAutoGP/dev/vignettes/count-observation-models/)**: Count observation models on NHSN influenza admissions for a small jurisdiction
 - **[API Reference](https://cdcgov.github.io/NowcastAutoGP/dev/api/)**: Detailed function documentation
 
 ## General disclaimer

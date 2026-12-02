@@ -37,6 +37,13 @@ and then draw Poisson counts. The keyword `inference` chooses the pseudo-observa
   rate. For counts in the hundreds the two choices agree. Each evaluation finds the mode
   by Newton's method, so fitting takes longer.
 
+# References
+
+- Rasmussen, C. E. and Williams, C. K. I. (2006).
+  [*Gaussian Processes for Machine Learning*](https://gaussianprocess.org/gpml/). MIT Press.
+  Sections 3.4 and 5.5.1 give the Laplace approximation and the gradient of its evidence.
+  They describe it for classification; the same steps apply with a Poisson likelihood.
+
 # Requirements
 
 Count observation models use a feature of the `AutoGP` fork that this package depends on.
