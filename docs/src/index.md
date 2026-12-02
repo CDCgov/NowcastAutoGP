@@ -43,6 +43,10 @@ NowcastAutoGP = {url = "https://github.com/CDCgov/NowcastAutoGP"}
 ## Getting Started
 
 - **[Getting started example](vignettes/getting-started.md)**: A getting started guide demonstrating basic usage for combining forecasting and nowcasting on NHSN covid-19 hospitalization data.
+- **[Forecasting percentage data](vignettes/use-percentages.md)**: Forecasting public NSSP emergency department visit percentages.
+- **[Setting GP priors](vignettes/setting-priors.md)**: Customising the AutoGP prior for epidemiological seasonality.
+- **[Custom leaf kernels](vignettes/custom-leaf-kernels.md)**: Using the `RandomWalk` and `IntegratedBrownianMotion` kernels.
+- **[Forecasting low counts](vignettes/count-observation-models.md)**: Using count observation models for series with zeros and small counts, on NHSN influenza hospital admissions for a small jurisdiction.
 
 ## API Reference and Resources
 

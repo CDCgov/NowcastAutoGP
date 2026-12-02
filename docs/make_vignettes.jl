@@ -4,6 +4,7 @@ vignettes_to_make = [
     "use-percentages.jl",
     "setting-priors.jl",
     "custom-leaf-kernels.jl",
+    "count-observation-models.jl",
 ]
 
 # Generate markdown with executed output from Literate.jl scripts.
